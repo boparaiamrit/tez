@@ -75,6 +75,13 @@ pub fn read_env(path: &Path) -> BTreeMap<String, String> {
     map
 }
 
+/// The line ending a text file uses: CRLF only when every line has it, else LF, as for a new file.
+/// PHP, Laravel and git read LF on every system.
+pub fn line_ending(text: &str) -> &'static str {
+    let lines = text.matches('\n').count();
+    if lines > 0 && text.matches("\r\n").count() == lines { "\r\n" } else { "\n" }
+}
+
 /// Set keys in a dotenv file, keeping every other line exactly as it was.
 pub fn write_env_keys(path: &Path, updates: &[(&str, String)]) -> R<()> {
     let text = std::fs::read_to_string(path).unwrap_or_default();
@@ -91,11 +98,20 @@ pub fn write_env_keys(path: &Path, updates: &[(&str, String)]) -> R<()> {
         }
         if !found { lines.push(format!("{key}={quoted}")); }
     }
-    // Keep the file's own line endings; new files get the OS's.
-    let nl = if text.contains("\r\n") { "\r\n" } else if text.contains('\n') { "\n" } else { crate::sys::NL };
+    let nl = line_ending(&text);
     let mut out = lines.join(nl);
     out.push_str(nl);
     std::fs::write(path, out)?;
+    Ok(())
+}
+
+/// Remove keys from a dotenv file, keeping every other line exactly as it was.
+pub fn remove_env_keys(path: &Path, names: &[String]) -> R<()> {
+    if !path.exists() { return Ok(()); }
+    let text = std::fs::read_to_string(path)?;
+    let nl = line_ending(&text);
+    let kept: Vec<&str> = text.lines().filter(|l| !names.iter().any(|n| l.trim_start().starts_with(&format!("{n}=")))).collect();
+    std::fs::write(path, kept.join(nl) + nl)?;
     Ok(())
 }
 
@@ -181,6 +197,34 @@ mod tests {
         assert_eq!(e["DB_HOST"], "127.0.0.1");
         assert_eq!(e["NEW_KEY"], "x");
         assert_eq!(e["REDIS_HOST"], "redis");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+    #[test]
+    fn a_file_keeps_crlf_only_when_every_line_has_it() {
+        assert_eq!(line_ending("A=1\r\nB=2\r\n"), "\r\n");
+        assert_eq!(line_ending("A=1\nB=2\n"), "\n");
+        assert_eq!(line_ending("A=1\r\nB=2\n"), "\n");
+        assert_eq!(line_ending(""), "\n");
+    }
+    #[test]
+    fn removing_env_keys_keeps_the_line_endings() {
+        let dir = std::env::temp_dir().join(format!("tez-env-unset-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join(".env");
+        for nl in ["\n", "\r\n"] {
+            std::fs::write(&p, ["APP_NAME=hello", "OLD_KEY=1", "OLD_KEY_2=2", "DB_HOST=127.0.0.1", ""].join(nl)).unwrap();
+            remove_env_keys(&p, &["OLD_KEY".into()]).unwrap();
+            assert_eq!(std::fs::read_to_string(&p).unwrap(), ["APP_NAME=hello", "OLD_KEY_2=2", "DB_HOST=127.0.0.1", ""].join(nl));
+        }
+        std::fs::remove_dir_all(&dir).ok();
+    }
+    #[test]
+    fn a_new_env_file_gets_lf_on_every_system() {
+        let dir = std::env::temp_dir().join(format!("tez-env-new-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join(".env");
+        write_env_keys(&p, &[("APP_NAME", "hello".into())]).unwrap();
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "APP_NAME=hello\n");
         std::fs::remove_dir_all(&dir).ok();
     }
 }
