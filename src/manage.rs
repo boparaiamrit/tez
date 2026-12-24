@@ -563,9 +563,7 @@ pub fn env_set(name: &str, body: &Value) -> R<Value> {
     if !updates.is_empty() { util::write_env_keys(&path, &updates)?; }
     if let Some(unset) = body["unset"].as_array() {
         let names: Vec<String> = unset.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect();
-        let text = std::fs::read_to_string(&path).unwrap_or_default();
-        let kept: Vec<&str> = text.lines().filter(|l| !names.iter().any(|n| l.trim_start().starts_with(&format!("{n}=")))).collect();
-        std::fs::write(&path, kept.join("\r\n") + "\r\n")?;
+        util::remove_env_keys(&path, &names)?;
     }
     Ok(json!({ "ok": true }))
 }
