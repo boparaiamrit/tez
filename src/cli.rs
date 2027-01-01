@@ -380,7 +380,12 @@ fn start_opts(quiet: bool) -> R<()> {
 fn stop() -> R<()> {
     // After a crash tez may be waiting to start again: stopped means it does not.
     let waiting = crate::keeper::call_off();
-    if !api::running() { util::ok(if waiting { "stopped (tez had crashed and was waiting to start again)" } else { "tez is not running" }); return Ok(()); }
+    if !api::running() {
+        // On macOS and Linux the servers of a crashed tez run on until the next start ends them.
+        if waiting || daemon::pid().is_some_and(|pid| !sys::pid_alive(pid)) { sys::kill_stale_groups(); }
+        util::ok(if waiting { "stopped (tez had crashed and was waiting to start again)" } else { "tez is not running" });
+        return Ok(());
+    }
     let _ = api::call("POST", "/api/shutdown");
     for _ in 0..200 {
         if !api::running() { util::ok("stopped"); return Ok(()); }

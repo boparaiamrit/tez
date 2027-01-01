@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # End-to-end smoke test on macOS and Linux: install PHP and services through tez, serve a site,
-# check PHP, PostgreSQL through PDO and the metrics API, then stop. Used by CI and releases.
+# check PHP, PostgreSQL through PDO and the metrics API, crash tez, then stop. Used by CI and releases.
 set -euo pipefail
 BIN="${1:-./target/release/tez}"
 trap 'echo "---- logs"; tail -n 40 "$HOME"/.tez/logs/*.log 2>/dev/null || true' ERR
@@ -36,4 +36,25 @@ for PGH in $hosts; do
   echo "postgres through PDO ($PGH): ok"
 done
 
+# A crash: tez comes back by itself, and its servers still run until it does.
+daemon() { cat "$HOME/.tez/run/daemon.pid"; }
+servers() { { pgrep -f "$HOME/\.tez/(services|php|config)/" || true; } | wc -l | tr -d ' '; }
+first=$(daemon)
+kill -ABRT "$first"
+for _ in $(seq 1 60); do
+  [ "$(daemon)" != "$first" ] && curl -sf http://127.0.0.1:7979/api/ping >/dev/null && break
+  sleep 1
+done
+[ "$(daemon)" != "$first" ]
+echo "after a crash: tez is back"
+
+# Stopped while it waits to come back: nothing may keep running.
+for _ in $(seq 1 30); do [ "$(servers)" -gt 0 ] && break; sleep 1; done
+[ "$(servers)" -gt 0 ]
+kill -ABRT "$(daemon)"
+sleep 1
 tez stop
+sleep 2
+left=$(servers)
+echo "servers left after tez stop: $left"
+[ "$left" = 0 ]
