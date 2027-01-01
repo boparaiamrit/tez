@@ -71,7 +71,9 @@ do not swap it for `queue:work`.
 1. `tez status`: is `web` running, and on which ports? If port 80 is taken, tez serves on 8088/8443.
 2. `tez logs web -n 50`, then `tez logs <site>/<process> -n 50`, then `storage/logs/laravel.log`.
 3. `.test` does not resolve: use `.localhost`, or ask the user to run `tez trust`.
-4. `tez doctor` lists what slows PHP down; `tez doctor --fix` needs an admin prompt, so leave it to the user.
+4. Everything went down at once: `tez logs daemon -n 20` says whether tez itself crashed. It starts again by
+   itself, up to 10 times in about 25 minutes; after that, `tez start`.
+5. `tez doctor` lists what slows PHP down; `tez doctor --fix` needs an admin prompt, so leave it to the user.
 
 ## Red flags: stop and re-read the scope table
 

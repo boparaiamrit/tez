@@ -34,6 +34,7 @@ fn dispatch(args: &[String]) -> R<()> {
         ["version"] | ["--version"] | ["-V"] => { println!("tez {}", env!("CARGO_PKG_VERSION")); Ok(()) }
         ["install", rest @ ..] => install(rest),
         ["daemon"] => daemon::run(),
+        ["keeper"] => crate::keeper::run(),
         ["start"] => start(),
         ["start", "--quiet"] => start_opts(true),
         ["app"] => { if !launch_app(true) { bail!("the desktop app is not installed ({} beside {})", sys::exe("tez-app"), sys::exe("tez")); } Ok(()) }
@@ -363,11 +364,13 @@ fn start_opts(quiet: bool) -> R<()> {
         // Running a newer build from elsewhere (cargo run): refresh the installed copy first.
         install_binaries()?;
     }
-    let pid = daemon::spawn_background()?;
+    // A crashed tez may be waiting to start again: this start replaces it.
+    crate::keeper::call_off();
+    daemon::spawn_background()?;
     if !api::wait_running(15) {
         bail!("tez did not start; see {}", paths::logs_dir().join("daemon.log").display());
     }
-    util::ok(&format!("tez is running (pid {pid})"));
+    util::ok(&match daemon::pid() { Some(pid) => format!("tez is running (pid {pid})"), None => "tez is running".into() });
     if launch_app(false) { util::ok("tray icon started (tez open shows the window)"); }
     if quiet { return Ok(()); }
     std::thread::sleep(Duration::from_millis(1500));
@@ -375,7 +378,9 @@ fn start_opts(quiet: bool) -> R<()> {
 }
 
 fn stop() -> R<()> {
-    if !api::running() { util::ok("tez is not running"); return Ok(()); }
+    // After a crash tez may be waiting to start again: stopped means it does not.
+    let waiting = crate::keeper::call_off();
+    if !api::running() { util::ok(if waiting { "stopped (tez had crashed and was waiting to start again)" } else { "tez is not running" }); return Ok(()); }
     let _ = api::call("POST", "/api/shutdown");
     for _ in 0..200 {
         if !api::running() { util::ok("stopped"); return Ok(()); }

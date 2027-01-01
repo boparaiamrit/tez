@@ -388,22 +388,28 @@ pub fn run() -> R<()> {
     Ok(())
 }
 
-/// Start the daemon in the background, detached from this terminal.
-pub fn spawn_background() -> R<u32> {
+/// Start tez in the background, detached from this terminal: the keeper, which starts the daemon
+/// and starts it again after a crash.
+pub fn spawn_background() -> R<()> { launch("keeper")?; Ok(()) }
+
+/// The running daemon's process id, as it wrote it down.
+pub fn pid() -> Option<u32> { std::fs::read_to_string(paths::run_dir().join("daemon.pid")).ok()?.trim().parse().ok() }
+
+/// Run `tez <command>` in the background, writing to the daemon's log.
+pub fn launch(command: &str) -> std::io::Result<Child> {
     let exe = std::env::current_exe()?;
     let installed = paths::bin().join(sys::exe("tez"));
     let exe = if installed.exists() { installed } else { exe };
-    let log = OpenOptions::new().create(true).append(true).open(paths::logs_dir().join("daemon.log"))?;
+    let log = OpenOptions::new().create(true).append(true).open(log_path("daemon"))?;
     let mut cmd = Command::new(&exe);
-    cmd.arg("daemon")
+    cmd.arg(command)
         .stdin(Stdio::null())
         .stdout(Stdio::from(log.try_clone()?))
         .stderr(Stdio::from(log))
         .current_dir(paths::home());
     // Windows: break away from the terminal's job (VS Code, Windows Terminal) so closing it keeps
     // tez running. macOS/Linux: a new session, so the terminal's Ctrl+C and hangup never reach it.
-    let child: Child = sys::spawn_detached(&mut cmd)?;
-    Ok(child.id())
+    sys::spawn_detached(&mut cmd)
 }
 
 #[cfg(test)]
