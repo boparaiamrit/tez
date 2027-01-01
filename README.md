@@ -315,6 +315,10 @@ On macOS, `tez adopt` and `tez setup` set `DB_HOST` to PostgreSQL's socket folde
 because static-php-cli's PostgreSQL driver cannot open TCP connections there. TablePlus and psql can
 use `127.0.0.1`.
 
+If tez itself crashes, for example when the computer runs out of memory, it starts again by itself: after
+5 seconds, then after longer waits, up to 10 times in about 25 minutes. `tez logs daemon` shows each
+crash. After `tez stop`, or when you end it in Task Manager, it stays stopped.
+
 Processes run in their own process groups; the daemon ends them all on `tez stop`, SIGTERM or
 SIGINT. `tez trust` and `tez hosts` use `sudo`. Start at sign-in is a LaunchAgent on macOS and an
 XDG autostart entry on Linux. On Linux, ports 80 and 443 need root, so tez serves on 8088 and 8443.

@@ -10,6 +10,7 @@ mod config;
 mod daemon;
 mod fetch;
 mod import;
+mod keeper;
 mod manage;
 mod metrics;
 mod nginx;
